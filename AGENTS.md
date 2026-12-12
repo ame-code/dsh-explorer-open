@@ -15,7 +15,7 @@ Windows 资源管理器右键菜单插件 **「通过 dsh 打开」**：在文�
   3. `pending.json` 由单个 `file` 字段改为 `files` 数组；宿主与客户端仍兼容旧的单个 `file`。
 - 0.1.7（历史）：经典菜单改用 `native/dsh-launch.exe` GUI 启动器避免命令行闪现；MSIX 就绪后移除经典回退项去重。提交 `7387c04`、`894196c`，GitHub `v0.1.7` Release 已公开。
 - **npm 0.1.8（含 0.1.7）尚未发布**；必须由用户在 npm 账号完成发布/OTP，不能声称已上线。
-- 本次已重建 `native/DshOpenWith.msix`（1.0.0.9）、`native/dsh-launch.exe`，并跑通全部测试（含原生多选集成验证）。已在本机把 profile 插件重装为 **worktree 的 0.1.8**（依赖 source `link:E:/work/tools/dsh/dsh-explorer-open/.agents/worktrees/dsh-0a3038f9-8f1d`），`Get-AppxPackage DshOpenWith.Local` 已确认 `1.0.0.9`，经典菜单键已移除（走 Win11 原生菜单）。网页端需刷新一次以加载新的 `client.js`；合并回主仓库后可把 profile 依赖改回主路径。
+- 本次已重建 `native/DshOpenWith.msix`（1.0.0.9）、`native/dsh-launch.exe`，并跑通全部测试（含原生多选集成验证）。已把 0.1.8 合并推送到 GitHub（提交 `1c3e675`，tag/Release `v0.1.8`），并把本机 profile 插件重装为普通本地目录 0.1.8（`link:E:/work/tools/dsh/dsh-explorer-open`）；`Get-AppxPackage DshOpenWith.Local` 已确认 `1.0.0.9`，经典菜单键已移除（走 Win11 原生菜单）。网页端需刷新一次以加载新的 `client.js`。
 - 最近一次真实环境误操作：本机调试时把 `%USERPROFILE%\.dsh\dsh-explorer-open\config.json` 短暂指向过测试 exe，现已恢复为 `D:\DeepSeek Harness\DeepSeek Harness.exe`；同时该目录的 `launch.ps1`/`dsh-launch.exe` 已更新为 0.1.8 版本。测试产生的 `C:\Users\14578\demo` 已删除（dsh 中可能残留一个指向该路径的空工作区，可手动移除）。
 
 ## 架构速览
