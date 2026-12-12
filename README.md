@@ -14,9 +14,12 @@ Win11 的**新式简洁菜单**和**旧式完整菜单**里都有这一条，都
 | 在哪儿右键 | 打开的文件夹 | 放进新会话的草稿 |
 | --- | --- | --- |
 | 文件夹空白处 | 当前文件夹 | 无 |
-| 文件夹图标上 | 这个文件夹 | 无 |
-| 任意文件上 | 文件所在的文件夹 | `@文件名` 引用（工作区之外的路径不引用） |
+| 文件夹图标上（只选中一个） | 这个文件夹 | 无 |
+| 任意文件上（只选中一个） | 文件所在的文件夹 | `@文件名` 引用（工作区之外的路径不引用） |
+| 选中多个文件/文件夹 | 第一个选中项所在的文件夹 | 每个选中项各一条 `@引用`（文件夹也按引用处理） |
 
+- 多选时只有**有且仅有一个文件夹**才以该文件夹作为工作区；多个文件、多个文件夹、文件与文件夹混选，都以父文件夹为工作区，位于其中的选中项全部写进草稿。
+- 文件夹作为引用时写成 `@文件夹/`（结尾带 `/`），这样 DSH 才会渲染成蓝色的文件引用。
 - 每次都**新建会话**并切过去；工作区按完整路径复用，不会重复创建。
 - dsh 没开时会先把它拉起来，请求排队等页面连上再执行。
 - 插件停用/卸载时会**自己拆掉菜单**（旧式注册表键 + Win11 新式 MSIX 包），不留垃圾。
@@ -85,16 +88,17 @@ dsh plugin --profile desktop add E:\work\tools\dsh-explorer-open
    └─ 新式菜单：MSIX 包身份 + 原生 IExplorerCommand
          └─ 同一个 launch.ps1
                 ↓
-   %USERPROFILE%\.dsh\dsh-explorer-open\pending.json   {folder, file?, token, at}
+   %USERPROFILE%\.dsh\dsh-explorer-open\pending.json   {folder, files?[], token, at}
                 ↓  宿主侧插件每 300ms 扫描
    GET /api/plugins/dsh-explorer-open/request          （带 x-dsh-explorer-open 头）
                 ↓  页面侧插件每 1s 轮询
    workspaces.create → sessions.create → uiWorkspace.openSession
-                ↓  文件右键时
-   conversation.input.requestDraftInitialization(binding, { prompt: '@文件', clearPreviousDraft: true })
+                ↓  文件/多选时
+   conversation.input.requestDraftInitialization(binding, { prompt: '@文件A @文件B', clearPreviousDraft: true })
 ```
 
 - 从 0.1.7 起，经典菜单通过原生 GUI 启动器创建无控制台的 PowerShell 进程，修复点击时命令行窗口闪现（[#2](https://github.com/ame-code/dsh-explorer-open/issues/2)）。Win11 新式菜单原本已使用 `CREATE_NO_WINDOW`。首次信任证书所需的管理员授权仍正常显示。
+- 多选依赖：Win11 新式菜单把 `IShellItemArray` 里的全部选中项交给 `launch.ps1`；经典菜单在 `Directory` / `*` 两个键写 `MultiSelectModel=Player` 并用 `%*`，保证只启动一个进程、一次收到全部选中项。工作区与引用项统一由 `launch.ps1` 决定。
 - 启动器用 PowerShell 5.1 写 UTF-8（**无 BOM**）、先写临时文件再改名，页面不会读到半个 JSON。
 - `/api/...` 路由要求自定义请求头，跨站页面带不上它（会先触发预检），因此别的网页没法领走排队中的请求。
 - dsh 可执行文件位置由插件写进 `config.json`，启动器按 config → `DSH_EXPLORER_OPEN_EXE` → 常见安装路径的顺序查找。
@@ -146,9 +150,12 @@ DSH_EXPLORER_OPEN_NO_MSIX=1 node test/host-test.mjs
 
 # 页面侧：调用顺序、参数、@引用拼装、失败回退
 node test/client-test.mjs
+
+# 选择解析：单选文件夹/单选文件/多选/含文件夹/工作区外过滤（直接跑 launch.ps1）
+node test/launch-resolve-test.mjs
 ```
 
-两个脚本都用假的 ctx / fetch，不会碰真实的菜单和 MSIX 包。
+客户端测试用假的 ctx / fetch；选择解析测试只操作系统临时目录。它们都不会碰真实的菜单和 MSIX 包。`npm test` 会依次跑菜单、启动器、选择解析、客户端和宿主测试（宿主测试需要上面的隔离环境变量）。
 
 经典菜单的 GUI 启动器可单独构建和验证（Windows x64，构建需要 MinGW-w64 的 `g++.exe`）：
 
@@ -177,6 +184,7 @@ node test/launcher-test.mjs
 
 - 只在 Windows 上工作（注册表 + MSIX + 资源管理器）。
 - `*` 键会让这一条出现在**所有**文件类型上，包括没有关联程序的。
+- 从搜索结果等跨多个目录多选时，只有与第一个选中项同一父目录下的项会被引用，其余项会被忽略。
 - 以管理员权限运行的资源管理器不会显示用户级（HKCU）菜单项。
 - 新式菜单需要证书受信；分发第三方时应该用正式代码签名证书，而不是自签。
 

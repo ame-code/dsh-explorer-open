@@ -13,7 +13,11 @@ const fakeWindow = {
   },
 }
 
-const ok = (cond, label) => console.log(cond ? `PASS ${label}` : `FAIL ${label}`)
+let failures = 0
+const ok = (cond, label) => {
+  if (!cond) failures++
+  console.log(cond ? `PASS ${label}` : `FAIL ${label}`)
+}
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
 async function run(label, { payload, failSession, failOpen }) {
@@ -122,24 +126,124 @@ const f = await run('outside', {
 ok(!f.calls.some((x) => x[0] === 'requestDraftInitialization'), '工作区外的文件不写引用')
 ok(f.calls.some((x) => x[0] === 'uiWorkspace.openSession'), '工作区外的文件仍然打开会话')
 
-console.log('--- 同一页面重复执行入口（插件改名/重复注入）---')
+console.log('--- 多选文件 → 草稿里预置多个 @ 引用 ---')
+const g = await run('multi', {
+  payload: {
+    status: 'open',
+    requests: [
+      { folder: 'E:\\demo6', token: 't', at: 1, files: ['E:\\demo6\\a.txt', 'E:\\demo6\\sub\\b c.txt', 'E:\\demo6\\sub'], folders: ['E:\\demo6\\sub'] },
+    ],
+  },
+})
+const multi = g.calls.find((x) => x[0] === 'requestDraftInitialization')
+ok(multi !== undefined, '多选时调用 requestDraftInitialization')
+ok(multi?.[1] === 'sess-1', `多选绑定到新会话 (${multi?.[1]})`)
+ok(
+  multi?.[2]?.prompt === '@a.txt @"sub\\b c.txt" @sub/ ',
+  `多选引用（文件夹带结尾斜杠）拼接 (${JSON.stringify(multi?.[2]?.prompt)})`,
+)
+
+console.log('--- 含空格的文件夹引用 ---')
+const g2 = await run('folder-space', {
+  payload: {
+    status: 'open',
+    requests: [
+      { folder: 'E:\\demo6', token: 't', at: 1, files: ['E:\\demo6\\sub folder'], folders: ['E:\\demo6\\sub folder'] },
+    ],
+  },
+})
+const spaceFolder = g2.calls.find((x) => x[0] === 'requestDraftInitialization')
+ok(spaceFolder?.[2]?.prompt === '@"sub folder/" ', `含空格文件夹引用 (${JSON.stringify(spaceFolder?.[2]?.prompt)})`)
+
+console.log('--- 多选里混入工作区外的项 → 只引用工作区内的 ---')
+const h = await run('multi-outside', {
+  payload: {
+    status: 'open',
+    requests: [{ folder: 'E:\\demo7', token: 't', at: 1, files: ['E:\\demo7\\a.txt', 'D:\\other\\x.txt'] }],
+  },
+})
+const mixed = h.calls.find((x) => x[0] === 'requestDraftInitialization')
+ok(mixed?.[2]?.prompt === '@a.txt ', `工作区外的项被跳过 (${JSON.stringify(mixed?.[2]?.prompt)})`)
+
+console.log('--- 全部选中项都在工作区外 → 不写引用但仍开会话 ---')
+const i = await run('all-outside', {
+  payload: { status: 'open', requests: [{ folder: 'E:\\demo8', token: 't', at: 1, files: ['D:\\x.txt', 'D:\\y.txt'] }] },
+})
+ok(!i.calls.some((x) => x[0] === 'requestDraftInitialization'), '全在工作区外时不写引用')
+ok(i.calls.some((x) => x[0] === 'uiWorkspace.openSession'), '全在工作区外时仍然打开会话')
+
+console.log('--- 启动阶段重复注入（queue 模式）---')
 {
-  // 回归用例：chunk 被执行两次时，第二次必须直接跳过，不能撞 client-modules
-  // 的 duplicate factory registration —— 那会让整个 web 启动失败。
-  const win = { __ModuleLoader__: { load({ factory }) { factory(() => {}) } } }
-  globalThis.window = win
-  await import(`data:text/javascript,${encodeURIComponent(source)}#dup-a-${Math.random()}`)
-  win.__ModuleLoader__.load = () => {
-    throw new Error('client-modules: duplicate factory registration for "dsh-explorer-open"')
+  // 页面刚启动时 __ModuleLoader__ 处于 queue 模式：chunk 被注入两次只能入队一次，
+  // 否则 boot 时 client-modules 会抛 duplicate factory registration，整个 web 起不来。
+  const pendingQueue = []
+  globalThis.window = {
+    __ModuleLoader__: {
+      mode: 'queue',
+      pendingQueue,
+      load(registration) {
+        pendingQueue.push(registration)
+      },
+    },
   }
+  await import(`data:text/javascript,${encodeURIComponent(source)}#queue-a-${Math.random()}`)
+  await import(`data:text/javascript,${encodeURIComponent(source)}#queue-b-${Math.random()}`)
+  ok(pendingQueue.length === 1, `重复注入只入队一次 (入队 ${pendingQueue.length} 条)`)
+  ok(pendingQueue[0]?.id === '@reed-io/dsh-explorer-open', '入队 id 与包名一致')
+}
+
+console.log('--- 热重载后重新执行（live 模式）---')
+{
+  // 回归用例：HMR 会先删掉旧工厂再把 chunk 重新执行一遍。这次执行必须真的重新注册，
+  // 否则 client-modules 报 "loaded without registering"，页面插件加载失败。
+  const factories = new Map()
+  globalThis.window = {
+    __ModuleLoader__: {
+      mode: 'live',
+      load({ id, factory }) {
+        if (factories.has(id)) {
+          throw new Error(`client-modules: duplicate factory registration for "${id}" (bundle executed twice without invalidate?)`)
+        }
+        factories.set(id, factory)
+      },
+    },
+  }
+  await import(`data:text/javascript,${encodeURIComponent(source)}#live-a-${Math.random()}`)
+  ok(factories.has('@reed-io/dsh-explorer-open'), '首次执行注册工厂')
+
+  // 模拟 HMR invalidate：删掉旧工厂
+  factories.delete('@reed-io/dsh-explorer-open')
+  await import(`data:text/javascript,${encodeURIComponent(source)}#live-b-${Math.random()}`)
+  ok(factories.has('@reed-io/dsh-explorer-open'), '热重载后重新注册工厂，不再被页面级标记挡住')
+
+  // 真正重复注入（工厂还在）：只能吞掉这一种错误，别的错误要照常抛出
   let threw = false
   try {
-    await import(`data:text/javascript,${encodeURIComponent(source)}#dup-b-${Math.random()}`)
+    await import(`data:text/javascript,${encodeURIComponent(source)}#live-c-${Math.random()}`)
   } catch {
     threw = true
   }
-  ok(!threw, '第二次执行不重复注册工厂')
+  ok(!threw, '工厂仍在时重复注入不抛错')
+}
+
+console.log('--- 其它错误必须继续抛出 ---')
+{
+  globalThis.window = {
+    __ModuleLoader__: {
+      mode: 'live',
+      load() {
+        throw new Error('client-modules: something else broke')
+      },
+    },
+  }
+  let message = ''
+  try {
+    await import(`data:text/javascript,${encodeURIComponent(source)}#err-${Math.random()}`)
+  } catch (error) {
+    message = error?.cause?.message ?? error?.message ?? ''
+  }
+  ok(message.includes('something else broke'), `非重复注册的错误照常抛出 (${message})`)
 }
 
 console.log('DONE')
-process.exit(0)
+process.exit(failures ? 1 : 0)

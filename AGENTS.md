@@ -1,29 +1,29 @@
 # 项目接续说明（AGENTS.md）
 
-> 本文件供后续开发会话快速了解项目。更新于 2026-11-26。当前权威进度在「当前状态」；`HANDOFF.md` 保留完整历史决策和排障记录，若与本文件中的现状描述不一致，以当前状态和实际仓库/运行环境为准。
+> 本文件供后续开发会话快速了解项目。更新于 2026-12-12。当前权威进度在「当前状态」；`HANDOFF.md` 保留完整历史决策和排障记录，若与本文件中的现状描述不一致，以当前状态和实际仓库/运行环境为准。
 
 ## 项目目标
 
 Windows 资源管理器右键菜单插件 **「通过 dsh 打开」**：在文件夹空白处、文件夹图标、任意文件上打开该目录对应的 dsh 工作区（不存在则创建），每次都新开会话；文件在该工作区内时，新会话草稿带该文件的 `@引用`。支持 Windows 11 原生简洁菜单和经典菜单、Windows 10 经典菜单。
 
-## 当前状态（2026-11-26）
+## 当前状态（2026-12-12）
 
-- 当前仓库版本：`@reed-io/dsh-explorer-open@0.1.7`。
-- 0.1.7 包含两个修复：
-  1. 经典菜单使用 `native/dsh-launch.exe` GUI 启动器，通过 `CREATE_NO_WINDOW` 执行 PowerShell，避免右键时命令行窗口闪现。
-  2. MSIX 原生菜单安装成功/current 后，移除经典注册表回退项，避免 Win11「显示更多选项」里出现两个同名项；原生菜单不可用时保留经典入口作为回退。
-- 提交 `7387c04`（静默启动器）、`894196c`（去重）已推送到 GitHub `main`。
-- 用户已在本机确认 0.1.7 菜单去重及点击后新会话测试成功。当前运行 profile 曾通过插件管理器从本地目录 `E:\work\tools\dsh-explorer-open` 安装 0.1.7（从 0.1.6 移除后安装，`application: applied`）；经典注册表三键不存在，MSIX `DshOpenWith.Local 1.0.0.8` 正常。
-- GitHub `v0.1.7` Release 已公开：<https://github.com/ame-code/dsh-explorer-open/releases/tag/v0.1.7>，指向提交 `8bb23df`（包含 0.1.7 代码和本项目交接文档）。
-- **npm 0.1.7 尚未发布**；仅 GitHub 代码和 Release 已推送。发布需用户在其账号下完成 npm 发布/OTP，不能声称已上线。
-- 最近任务已完成：本机直接本地安装、测试，再推送 GitHub。用户不需要等 npm 才能在本机测试。
+- 当前仓库版本：`@reed-io/dsh-explorer-open@0.1.8`（原生 MSIX 版本 `1.0.0.9`）。
+- 0.1.8 修复多选 bug：选中多个文件/文件夹时，新会话只引用了一个文件。现在：
+  1. Win11 原生命令遍历 `IShellItemArray` 的全部选中项；经典菜单在 `Directory` / `*` 键写 `MultiSelectModel=Player` 并用 `%*`，只启动一个进程、一次收到全部选中项。
+  2. `lib/launch.ps1` 统一解析：**有且仅有一个文件夹**时以该文件夹为工作区；其余情况（单个文件、多个文件、多选含文件夹、多个文件夹）以第一个选中项的父文件夹为工作区，所有位于其中的选中项（含文件夹）都作为 `@引用`。文件夹引用写成 `@文件夹/`（结尾斜杠，DSH 才会渲染蓝色引用）。
+  3. `pending.json` 由单个 `file` 字段改为 `files` 数组；宿主与客户端仍兼容旧的单个 `file`。
+- 0.1.7（历史）：经典菜单改用 `native/dsh-launch.exe` GUI 启动器避免命令行闪现；MSIX 就绪后移除经典回退项去重。提交 `7387c04`、`894196c`，GitHub `v0.1.7` Release 已公开。
+- **npm 0.1.8（含 0.1.7）尚未发布**；必须由用户在 npm 账号完成发布/OTP，不能声称已上线。
+- 本次已重建 `native/DshOpenWith.msix`（1.0.0.9）、`native/dsh-launch.exe`，并跑通全部测试（含原生多选集成验证）。已在本机把 profile 插件重装为 **worktree 的 0.1.8**（依赖 source `link:E:/work/tools/dsh/dsh-explorer-open/.agents/worktrees/dsh-0a3038f9-8f1d`），`Get-AppxPackage DshOpenWith.Local` 已确认 `1.0.0.9`，经典菜单键已移除（走 Win11 原生菜单）。网页端需刷新一次以加载新的 `client.js`；合并回主仓库后可把 profile 依赖改回主路径。
+- 最近一次真实环境误操作：本机调试时把 `%USERPROFILE%\.dsh\dsh-explorer-open\config.json` 短暂指向过测试 exe，现已恢复为 `D:\DeepSeek Harness\DeepSeek Harness.exe`；同时该目录的 `launch.ps1`/`dsh-launch.exe` 已更新为 0.1.8 版本。测试产生的 `C:\Users\14578\demo` 已删除（dsh 中可能残留一个指向该路径的空工作区，可手动移除）。
 
 ## 架构速览
 
 1. **宿主插件**：`index.js` 导出 `apply`，主逻辑在 `lib/index.js`。启用时复制运行文件到 `%USERPROFILE%\.dsh\dsh-explorer-open\`、维护菜单和待处理请求队列，并注册 `/api/plugins/dsh-explorer-open/request`、`/ack` HTTP 路由。
 2. **经典菜单**：`lib/registry.js` 在 HKCU 下维护 `Directory\Background`、`Directory`、`*` 三个 `OpenWithDsh` 键；命令调用固定运行目录里的 `dsh-launch.exe`，不直接运行控制台 PowerShell。
 3. **菜单协调**：`lib/menus.js` 的 coordinator 协调经典回退与 MSIX 原生菜单；原生就绪时经典入口移除，MSIX 不可用时经典入口保留。异步安装和插件停用竞态有专门测试。
-4. **启动交接**：`native/dsh-launch.exe` 启动 `lib/launch.ps1`。脚本把目标路径拆为 `folder` 和可选 `file`，写入 `%USERPROFILE%\.dsh\dsh-explorer-open\pending.json`（先临时文件再改名、无 BOM UTF-8），并启动/唤醒 dsh。
+4. **启动交接**：`native/dsh-launch.exe`（经典菜单）或 `DshOpenWith.dll`（新式菜单）启动 `lib/launch.ps1`，把全部选中项作为参数传入。脚本解析出 `folder` 和 `files`（仅单个文件夹时无 files），写入 `%USERPROFILE%\.dsh\dsh-explorer-open\pending.json`（先临时文件再改名、无 BOM UTF-8），并启动/唤醒 dsh。
 5. **页面插件**：`client.js` 每秒轮询宿主接口，调用 `workspaces.create({ path })`、`sessions.create(...)`、`uiWorkspace.openSession(...)`；必要时回退打开工作区。文件位于当前工作区内时，通过 `conversation.input.requestDraftInitialization` 写入 `@path` 或 `@"path with spaces"`。
 6. **Win11 原生菜单**：`win11/` 是 `IExplorerCommand` + 稀疏 MSIX。签名包在 `native/`；包身份 `DshOpenWith.Local`，自签名证书 `CN=DshOpenWith`。构建脚本 `win11/build.sh`。
 7. **诊断**：`scripts/diagnose-windows.ps1` 是只读诊断脚本；运行日志通常在 `%USERPROFILE%\.dsh\dsh-explorer-open\trace.log`，提权日志 `%LOCALAPPDATA%\dsh-explorer-open-trust.log`。
@@ -32,6 +32,7 @@ Windows 资源管理器右键菜单插件 **「通过 dsh 打开」**：在文�
 
 - 包名为 `@reed-io/dsh-explorer-open`，实例 ID 仍为 `dsh-explorer-open`。`client.js` 里的 `window.__ModuleLoader__.load({ id })` 必须与**包名完全一致**，否则 web 启动会失败。改包名时同步检查 `package.json`、`cordis.patch.yml`、`client.js`、测试和 README。
 - 不要误删两处不同概念：运行时目录、路由路径、请求头、环境变量仍用未 scope 的 `dsh-explorer-open` / `DSH_EXPLORER_OPEN_*`。
+- `client.js` **不要用页面级标记**（如 `window.__xxxRegistered`）拦重复执行。`dsh-client-modules` 的 HMR `invalidate()` 会删掉旧工厂再重新执行同一个 chunk，页面级标记会把这一次也挡掉，导致 `loaded without registering`。正确做法是按 `window.__ModuleLoader__.mode` 分支：`queue` 模式按 id 在 `pendingQueue` 里去重，`live` 模式直接重新注册、只忽略 `duplicate factory registration` 这一种错误（见 HANDOFF 第 15 节）。
 - 安装/切换插件要用 DSH 插件管理器/市场或受支持的 bundle 流程；不要把 `plugin_manager` 当 CLI 命令。`dsh plugin add` 仅写 profile dependencies，不保证把插件加入 `dsh.profile.bundles`。
 - **本机测试优先本地安装，不必先发布 npm。** 对当前运行 profile，插件管理器可能报告需要重启；按工具返回的 `application` / `nextStep` 办理，并在真实点击右键后确认链路。不能只看注册表或包版本就宣称端到端验证通过。
 - 避免手工反复清菜单键作为最终修复：旧插件重启会重新写回。应验证 0.1.7 coordinator 根据 MSIX 状态持久维护正确菜单。
@@ -56,7 +57,7 @@ $env:DSH_EXPLORER_OPEN_NO_MSIX = '1'
 npm test
 ```
 
-若只跑客户端测试：`node test/client-test.mjs`；菜单生命周期：`node test/menu-coordinator-test.mjs`；GUI 启动器：`node test/launcher-test.mjs`。`npm run build:launcher` 需要 MinGW-w64；一般无需重新构建，包内已有预编译 `native/dsh-launch.exe`。
+若只跑客户端测试：`node test/client-test.mjs`；菜单生命周期：`node test/menu-coordinator-test.mjs`；GUI 启动器：`node test/launcher-test.mjs`；选择解析：`node test/launch-resolve-test.mjs`。`npm run build:launcher` 需要 MinGW-w64；一般无需重新构建，包内已有预编译 `native/dsh-launch.exe`。
 
 宿主测试隔离变量设置后，确认测试不会使用实际用户目录；完成后清理测试目录/模拟注册表键。不要在未隔离的宿主测试中运行 `test/host-test.mjs`。
 

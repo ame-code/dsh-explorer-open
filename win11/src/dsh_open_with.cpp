@@ -13,6 +13,7 @@
 
 #include <new>
 #include <string>
+#include <vector>
 
 HMODULE g_hinst = nullptr;
 
@@ -91,8 +92,9 @@ void LogHr(const wchar_t* what, HRESULT hr) {
   AppendLog(buf);
 }
 
-// 取第一个选中项的完整路径：可能是文件夹，也可能是文件（引用文件时要保留文件本身）。
-bool SelectedPath(IShellItemArray* items, std::wstring* selection) {
+// 取全部选中项的完整路径：可能是文件夹，也可能是文件（引用文件时要保留文件本身）。
+bool SelectedPaths(IShellItemArray* items, std::vector<std::wstring>* selections) {
+  selections->clear();
   if (!items) {
     AppendLog(L"items=null");
     return false;
@@ -107,41 +109,70 @@ bool SelectedPath(IShellItemArray* items, std::wstring* selection) {
     AppendLog(L"GetCount=0");
     return false;
   }
-  IShellItem* item = nullptr;
-  hr = items->GetItemAt(0, &item);
-  if (FAILED(hr) || !item) {
-    LogHr(L"GetItemAt", hr);
-    return false;
+  for (DWORD index = 0; index < count; ++index) {
+    IShellItem* item = nullptr;
+    hr = items->GetItemAt(index, &item);
+    if (FAILED(hr) || !item) {
+      LogHr(L"GetItemAt", hr);
+      continue;
+    }
+    LPWSTR raw = nullptr;
+    hr = item->GetDisplayName(SIGDN_FILESYSPATH, &raw);
+    if (FAILED(hr) || !raw) {
+      raw = nullptr;
+      hr = item->GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING, &raw);
+      LogHr(L"GetDisplayName(DESKTOPABSOLUTEPARSING)", hr);
+    }
+    item->Release();
+    if (FAILED(hr) || !raw) continue;
+    std::wstring path(raw);
+    CoTaskMemFree(raw);
+    if (!path.empty()) selections->push_back(path);
   }
-  LPWSTR raw = nullptr;
-  hr = item->GetDisplayName(SIGDN_FILESYSPATH, &raw);
-  LogHr(L"GetDisplayName(FILESYSPATH)", hr);
-  if (FAILED(hr) || !raw) {
-    raw = nullptr;
-    hr = item->GetDisplayName(SIGDN_DESKTOPABSOLUTEPARSING, &raw);
-    LogHr(L"GetDisplayName(DESKTOPABSOLUTEPARSING)", hr);
-  }
-  item->Release();
-  if (FAILED(hr) || !raw) return false;
-  std::wstring path(raw);
-  CoTaskMemFree(raw);
-  if (path.empty()) {
+  if (selections->empty()) {
     AppendLog(L"path empty");
     return false;
   }
-  *selection = path;
   return true;
 }
 
-void RunLauncher(const std::wstring& selection) {
+// 按 Windows 命令行规则转义，保留路径中的空格、引号与结尾反斜杠。
+std::wstring Quote(const std::wstring& value) {
+  std::wstring out = L"\"";
+  size_t slashes = 0;
+  for (wchar_t ch : value) {
+    if (ch == L'\\') { ++slashes; continue; }
+    if (ch == L'"') {
+      out.append(slashes * 2 + 1, L'\\');
+    } else {
+      out.append(slashes, L'\\');
+    }
+    slashes = 0;
+    out += ch;
+  }
+  out.append(slashes * 2, L'\\');
+  return out + L'"';
+}
+
+// 把多个路径拼成一行文字，只用于调试日志。
+std::wstring JoinSelections(const std::vector<std::wstring>& selections) {
+  std::wstring joined;
+  for (size_t i = 0; i < selections.size(); ++i) {
+    if (i > 0) joined += L" | ";
+    joined += selections[i];
+  }
+  return joined;
+}
+
+void RunLauncher(const std::vector<std::wstring>& selections) {
   std::wstring launcher = LauncherPath();
   if (launcher.empty() || !PathFileExistsW(launcher.c_str())) {
     // 插件没装好时不要静默失败：把提示写进临时文件太吵，这里直接放弃。
     return;
   }
-  std::wstring cmd = L"\"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe\""
-                     L" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File \"" +
-                     launcher + L"\" \"" + selection + L"\"";
+  std::wstring cmd = Quote(L"C:\\Windows\\System32\\WindowsPowerShell\\v1.0\\powershell.exe") +
+                     L" -NoProfile -ExecutionPolicy Bypass -WindowStyle Hidden -File " + Quote(launcher);
+  for (const std::wstring& selection : selections) cmd += L" " + Quote(selection);
   STARTUPINFOW si = {sizeof(si)};
   si.dwFlags = STARTF_USESHOWWINDOW;
   si.wShowWindow = SW_HIDE;
@@ -199,20 +230,20 @@ class Command final : public IExplorerCommand {
   }
   IFACEMETHODIMP GetState(IShellItemArray* items, BOOL, EXPCMDSTATE* state) override {
     if (!state) return E_POINTER;
-    std::wstring selection;
-    const bool ok = SelectedPath(items, &selection);
-    AppendLog(ok ? (L"GetState enabled " + selection) : std::wstring(L"GetState unresolved"));
+    std::vector<std::wstring> selections;
+    const bool ok = SelectedPaths(items, &selections);
+    AppendLog(ok ? (L"GetState enabled " + JoinSelections(selections)) : std::wstring(L"GetState unresolved"));
     *state = ECS_ENABLED;
     return S_OK;
   }
   IFACEMETHODIMP Invoke(IShellItemArray* items, IBindCtx*) override {
-    std::wstring selection;
-    if (!SelectedPath(items, &selection)) {
+    std::vector<std::wstring> selections;
+    if (!SelectedPaths(items, &selections)) {
       AppendLog(L"Invoke: no selection");
       return E_FAIL;
     }
-    AppendLog(L"Invoke selection=" + selection + L" launcher=" + LauncherPath());
-    RunLauncher(selection);
+    AppendLog(L"Invoke selection=" + JoinSelections(selections) + L" launcher=" + LauncherPath());
+    RunLauncher(selections);
     return S_OK;
   }
   IFACEMETHODIMP EnumSubCommands(IEnumExplorerCommand** out) override {

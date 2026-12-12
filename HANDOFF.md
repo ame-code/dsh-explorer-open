@@ -408,3 +408,29 @@ git sparse-checkout set packages .agents
 - 限制：未在报告者机器做人工右键视觉复测，不能据此关闭 Issue；本次未发布 npm、未向 Issue 发评论。0.1.7 待发布，安装用户升级后需要重启 dsh 以更新菜单命令。
 - 补记：0.1.6 已于 11-16 由用户完成 npm 发布，并核验包内容及 SHA1；上一节的发布待办已完成。
 
+## 15. 2026-12-02：热重载后报 loaded without registering（页面级标记的副作用）
+
+- 现象：DSH Web 设置页顶部提示「本页面的插件未能完成同步；服务端的启用状态保持不变」，错误为：
+  `@reed-io/dsh-explorer-open: Error: client-modules: could not load "@reed-io/dsh-explorer-open": plugins/??@reed-io/dsh-explorer-open/client.js&rev=47a69fb8312b: loaded without registering "@reed-io/dsh-explorer-open" via __ModuleLoader__.load`
+  服务端侧（profile 依赖、bundle 启用、fiber 状态）此前已全部正常，只有页面侧报错。
+- 根因：0.1.4 为修「chunk 执行两次 → duplicate factory registration → web 起不来」，在 client.js 顶部加了页面级布尔标记 `window.__dshExplorerOpenClientRegistered`。但 `dsh-client-modules` 的热重载会主动 invalidate：`lib/client.js:962-977` 的 `invalidate(id, rev)` 递增 generations 并删除该 id 的 factories / loadCache，然后**重新执行同一个 chunk**要求重新注册。第二次执行被页面级标记挡住，一个工厂都没注册；`arrive()` 在 `lib/client.js:745-777` 记账，并在 775 行抛出 `could not load ... loaded without registering`。
+- 两种模式要求相反：`lib/index.js:518-540` 注入的启动门面是 `mode:"queue"`（重复注入必须去重，否则 create 时抛 duplicate factory registration）；create 之后 `lib/client.js:695-700` 把 facade 切到 `mode:"live"`，此后被 invalidate 过的 chunk 必须重新注册。
+- 修复：client.js 去掉页面级标记，改为按模式分支——queue 模式用 `pendingQueue.some(item => item.id === ID)` 按 id 去重；live 模式直接 `loader.load(registration)`，只在错误文本含 `duplicate factory registration` 时吞掉，其它错误照常抛出。
+- 验证：`node test/client-test.mjs` 21 PASS / 0 FAIL（新增 queue 去重、HMR 重新注册、重复注入不抛错、其它错误照抛四组断言）；运行中的 web 已发新 chunk：旧 `rev=47a69fb8312b` 返回 404，新 `rev=5c4d5da8afbd` 返回 200，内容即新 client.js。rev 算法为 `framedHash("plugin-artifact",[mtimeMs,ctimeMs,size])` 取 sha1 前 12 位（`lib/index.js:191/212-228/867-875`），故改文件即换 rev，无需重启 dsh。
+- 教训：插件 chunk 不要用页面级标记拦重复执行；去重必须按「当前是否已注册」判断（queue 看 pendingQueue，live 看是否抛 duplicate），否则会挡住热重载的重新注册。另外两个 bundle（dsh-refresh-restart、@reed-io/dsh-workspace-move）本来就是裸 load，不受影响。
+
+## 16. 2026-12-12：多选文件只引用一个（0.1.8）
+
+- 现象：在资源管理器里选中多个文件后点「通过 dsh 打开」，新会话草稿里只有一个 `@引用`。
+- 根因：
+  1. 新式菜单 `win11/src/dsh_open_with.cpp` 的 `SelectedPath` 只取 `IShellItemArray::GetItemAt(0)`，其余选中项被丢弃。
+  2. 经典菜单的静态 verb 默认按 `Document` 模型每个文件各启一个进程，`%V` 也只有单个路径；多个进程又都写同一个 `pending.json`，最后只剩一个。
+  3. `launch.ps1` 只接受一个 `$Target`；`pending.json` 只有单个 `file`；客户端也只写一个引用。
+- 修复：
+  1. 原生 `SelectedPaths` 遍历全部项，按 Windows 命令行规则逐个加引号后传给 `launch.ps1`。`test-host.cpp` 增加多入参（`SHCreateShellItemArrayFromIDLists`）便于自测。
+  2. 经典菜单 `Directory` / `*` 键写 `MultiSelectModel=Player`，命令用 `%*`；`launcher.cpp` 接收任意多个参数并逐个转义。`Directory\Background` 仍用 `%V`（只有一个目标）。
+  3. `lib/launch.ps1` 成为唯一解析点：有且仅有一个文件夹 → 该文件夹为工作区、无引用；其余情况 → 第一个选中项的父文件夹为工作区，位于其中的全部选中项（文件夹也算引用）写入 `files` 数组。`pending.json` 结构变为 `{folder, files?, token, at}`。
+  4. 宿主 `pendingFiles` 校验存在性与是否位于工作区内，兼容旧 `file`；并把文件夹单独列进 `folders` 交给页面。客户端 `seedFileReferences` 拼接多个 `@引用` 一次写入草稿，文件夹引用写成 `@文件夹/`（结尾斜杠，DSH 里才会显示蓝色引用高亮）。
+- 验证：`npm test` 全绿（菜单、启动器、选择解析、客户端、宿主）；用 `test-host.exe` 直接驱动新的 `DshOpenWith.dll` 传入 3 个选中项，`pending.json` 正确写出 `folder=demo` 与 3 个 `files`（含一个文件夹）。重建签名 MSIX 至 `1.0.0.9`、JS 版本 `0.1.8`。
+- 注意：本机已安装的 MSIX 仍是 `1.0.0.8`，需重装插件/重启 dsh 才会升级；npm 0.1.8 尚未发布。调试时曾把真实运行目录的 `config.json` 短暂指向测试 exe，已恢复。
+

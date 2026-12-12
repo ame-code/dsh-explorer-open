@@ -25,12 +25,17 @@ static std::wstring Quote(const std::wstring& value) {
 int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   int argc = 0;
   LPWSTR* argv = CommandLineToArgvW(GetCommandLineW(), &argc);
-  if (!argv || argc != 2) { if (argv) LocalFree(argv); return 2; }
-  std::wstring selection = argv[1];
+  if (!argv || argc < 2) { if (argv) LocalFree(argv); return 2; }
+  // 把每个选中项都转给 launch.ps1，由它决定工作区与引用项。
+  std::vector<std::wstring> targets;
+  for (int i = 1; i < argc; ++i) {
+    std::wstring selection = argv[i];
+    // 注册表命令给文件夹空白处追加了 \\.，让根目录结尾的反斜杠不会吞掉闭引号。
+    if (selection.size() >= 2 && selection.compare(selection.size() - 2, 2, L"\\.") == 0)
+      selection.resize(selection.size() - 2);
+    targets.push_back(selection);
+  }
   LocalFree(argv);
-  // 注册表命令追加了 \\.，让根目录结尾的反斜杠不会吞掉闭引号。
-  if (selection.size() >= 2 && selection.compare(selection.size() - 2, 2, L"\\.") == 0)
-    selection.resize(selection.size() - 2);
 
   std::vector<wchar_t> module(32768);
   const DWORD length = GetModuleFileNameW(nullptr, module.data(), static_cast<DWORD>(module.size()));
@@ -47,7 +52,8 @@ int WINAPI wWinMain(HINSTANCE, HINSTANCE, PWSTR, int) {
   const std::wstring exe = std::wstring(system) + L"\\WindowsPowerShell\\v1.0\\powershell.exe";
   std::wstring command = Quote(exe) +
       L" -NoLogo -NoProfile -NonInteractive -ExecutionPolicy Bypass -WindowStyle Hidden -File " +
-      Quote(script) + L" " + Quote(selection);
+      Quote(script);
+  for (const std::wstring& target : targets) command += L" " + Quote(target);
   STARTUPINFOW startup = {};
   startup.cb = sizeof(startup);
   startup.dwFlags = STARTF_USESHOWWINDOW;

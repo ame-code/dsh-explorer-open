@@ -8,10 +8,12 @@
 
 #include <windows.h>
 #include <shobjidl.h>
+#include <shlobj.h>
 #include <shlwapi.h>
 #include <stdio.h>
 
 #include <string>
+#include <vector>
 
 typedef HRESULT(__stdcall* DllGetClassObjectFn)(REFCLSID, REFIID, void**);
 
@@ -27,8 +29,24 @@ static void Print(const wchar_t* label, const std::wstring& value) {
 }
 
 int wmain(int argc, wchar_t** argv) {
-  if (argc < 2) {
-    wprintf(L"usage: test-host.exe <folder-or-file>\n");
+  bool noInvoke = false;
+  std::vector<PIDLIST_ABSOLUTE> pidls;
+  for (int i = 1; i < argc; ++i) {
+    if (wcscmp(argv[i], L"--no-invoke") == 0) {
+      noInvoke = true;
+      continue;
+    }
+    PIDLIST_ABSOLUTE pidl = nullptr;
+    HRESULT hr = SHParseDisplayName(argv[i], nullptr, &pidl, 0, nullptr);
+    if (FAILED(hr) || !pidl) {
+      wprintf(L"FAIL SHParseDisplayName: %ls (hr=0x%08lX)\n", argv[i], hr);
+      for (PIDLIST_ABSOLUTE p : pidls) CoTaskMemFree(p);
+      return 1;
+    }
+    pidls.push_back(pidl);
+  }
+  if (pidls.empty()) {
+    wprintf(L"usage: test-host.exe <folder-or-file> [more items...] [--no-invoke]\n");
     return 2;
   }
   CoInitializeEx(nullptr, COINIT_APARTMENTTHREADED);
@@ -69,17 +87,13 @@ int wmain(int argc, wchar_t** argv) {
   GUID canonical = {0};
   wprintf(L"%s GetCanonicalName\n", SUCCEEDED(cmd->GetCanonicalName(&canonical)) ? L"PASS" : L"FAIL");
 
-  IShellItem* item = nullptr;
-  hr = SHCreateItemFromParsingName(argv[1], nullptr, IID_IShellItem, reinterpret_cast<void**>(&item));
-  if (FAILED(hr) || !item) {
-    wprintf(L"FAIL SHCreateItemFromParsingName hr=0x%08lX\n", hr);
-    return 1;
-  }
   IShellItemArray* items = nullptr;
-  hr = SHCreateShellItemArrayFromShellItem(item, IID_IShellItemArray, reinterpret_cast<void**>(&items));
-  item->Release();
+  hr = SHCreateShellItemArrayFromIDLists(static_cast<UINT>(pidls.size()),
+                                         (PCIDLIST_ABSOLUTE_ARRAY)pidls.data(), &items);
+  for (PIDLIST_ABSOLUTE pidl : pidls) CoTaskMemFree(pidl);
+  pidls.clear();
   if (FAILED(hr) || !items) {
-    wprintf(L"FAIL SHCreateShellItemArrayFromShellItem hr=0x%08lX\n", hr);
+    wprintf(L"FAIL SHCreateShellItemArrayFromIDLists hr=0x%08lX\n", hr);
     return 1;
   }
 
@@ -91,7 +105,7 @@ int wmain(int argc, wchar_t** argv) {
     wprintf(L"FAIL GetState\n");
   }
 
-  if (argc > 2 && wcscmp(argv[2], L"--no-invoke") == 0) {
+  if (noInvoke) {
     wprintf(L"SKIP Invoke\n");
   } else {
     hr = cmd->Invoke(items, nullptr);

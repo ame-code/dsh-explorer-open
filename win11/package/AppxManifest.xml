@@ -13,7 +13,7 @@
   <Identity
     Name="DshOpenWith.Local"
     Publisher="CN=DshOpenWith"
-    Version="1.0.0.8"
+    Version="1.0.0.9"
     ProcessorArchitecture="x64" />
 
   <Properties>
