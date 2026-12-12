@@ -19,7 +19,7 @@ Windows 资源管理器右键菜单插件 **「通过 dsh 打开」**：在文�
   3. 兼容性核对：0.3.0-rc.1 仍保留 `__ModuleLoader__.mode/pendingQueue`、`workspaces.create`、`sessions.create/binding`、`requestDraftInitialization`、`webServer.register` 等接口。
 - 0.1.7（历史）：经典菜单改用 `native/dsh-launch.exe` GUI 启动器避免命令行闪现；MSIX 就绪后移除经典回退项去重。提交 `7387c04`、`894196c`，GitHub `v0.1.7` Release 已公开。
 - **npm 0.1.8 已由用户发布；0.1.9（当前仓库版本）尚未发布**，发布需用户在 npm 完成 OTP，不能声称已上线。
-- 本次已重建 `native/DshOpenWith.msix`（1.0.0.9）、`native/dsh-launch.exe`，并跑通全部测试（含原生多选集成验证）。0.1.8 已合并推送到 GitHub（提交 `1c3e675`，tag/Release `v0.1.8`）并由用户发布到 npm；0.1.9 已在本机 profile 重装验证（`link:E:/work/tools/dsh/dsh-explorer-open`，`list_bundles` 无 `incompatible-version`），`Get-AppxPackage DshOpenWith.Local` = `1.0.0.9`，经典菜单键已移除（走 Win11 原生菜单）。网页端需刷新一次以加载新的 `client.js`。
+- 本次已重建 `native/DshOpenWith.msix`（1.0.0.9）、`native/dsh-launch.exe`，并跑通全部测试（含原生多选集成验证）。0.1.8 已合并推送到 GitHub（提交 `1c3e675`，tag/Release `v0.1.8`）并由用户发布到 npm；0.1.9 已提交（`2c86054`）并创建 tag/Release `v0.1.9`，本机 profile 已重装验证（`link:E:/work/tools/dsh/dsh-explorer-open`，`list_bundles` 无 `incompatible-version`），`Get-AppxPackage DshOpenWith.Local` = `1.0.0.9`，经典菜单键已移除（走 Win11 原生菜单）。**npm 0.1.9 待用户发布**。网页端需刷新一次以加载新的 `client.js`。
 - 最近一次真实环境误操作：本机调试时把 `%USERPROFILE%\.dsh\dsh-explorer-open\config.json` 短暂指向过测试 exe，现已恢复为 `D:\DeepSeek Harness\DeepSeek Harness.exe`。测试产生的 `C:\Users\14578\demo` 已删除（dsh 中可能残留一个指向该路径的空工作区，可手动移除）。
 
 ## 架构速览
