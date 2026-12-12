@@ -434,3 +434,14 @@ git sparse-checkout set packages .agents
 - 验证：`npm test` 全绿（菜单、启动器、选择解析、客户端、宿主）；用 `test-host.exe` 直接驱动新的 `DshOpenWith.dll` 传入 3 个选中项，`pending.json` 正确写出 `folder=demo` 与 3 个 `files`（含一个文件夹）。重建签名 MSIX 至 `1.0.0.9`、JS 版本 `0.1.8`。
 - 注意：本机已安装的 MSIX 仍是 `1.0.0.8`，需重装插件/重启 dsh 才会升级；npm 0.1.8 尚未发布。调试时曾把真实运行目录的 `config.json` 短暂指向测试 exe，已恢复。
 
+## 17. 2026-12-12：适配 DSH 0.3.0-rc.1（0.1.9）
+
+- 背景：用户把 dsh 从 0.2.3-alpha.2 升级到 0.3.0-rc.1，插件没有报错；需要核对兼容隐患。
+- 核对：按 `docs/upgrade-guide` 从 `v0.2.3-alpha.2` 到 `v0.3.0-alpha.1` 逐段看过。0.3.0-rc.1 仍保留 `window.__ModuleLoader__` 的 `queue`/`live` 与 `pendingQueue`（HMR 修复有效）、`workspaces.create({path})`、`sessions.create/binding`、`conversation.input.requestDraftInitialization`、`webServer.register`（exact 优先于 prefix）；客户端清单仍要求 `exports["./client"]` 且 `dsh.client.platform/immediately/inject` 规则不变。跳过的 React 19、slot props、factory/list roots、session-data/session-store 重构等都不在本插件使用的表面内。
+- 改动：
+  1. `package.json` 升到 `0.1.9`，声明 `engines.dsh: ">=0.2.2-rc.3 <0.4.0-0"`（此前没有声明，任何版本都会加载）。
+  2. `client.js` 草稿初始化改走 `uiWorkspace.startSession(workspaceId, { prompt, clearPreviousDraft: true })`——它在导航发布前的 `beforeOpen` 阶段用已保留的 binding 初始化草稿，去掉了原先 `sessions.create` → `openSession` → 轮询 `sessions.binding` → `requestDraftInitialization` 的手工链路；`buildPrompt` 只负责拼 `@引用`。
+  3. `README.md` 兼容性表补 `0.3.0-rc.1` 行并更新引擎约束说明；`test/client-test.mjs` 改为断言 `startSession` 参数。
+- 验证：`npm test` 全绿；本机重装 0.1.9 后 `list_bundles` 无 `incompatible-version`，`Get-AppxPackage DshOpenWith.Local` = `1.0.0.9`。
+- 残留风险：`__ModuleLoader__.mode/pendingQueue` 是内部 API（0.3.0-rc.1 存在，未来可能变）；如遇升级后页面插件不注册，先核对 `dsh-client-modules` 的加载门面。
+

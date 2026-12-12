@@ -17,7 +17,7 @@
       const POLL_MS = 1000
 
       return {
-        inject: ['uiWorkspace', 'sessions', 'workspaces'],
+        inject: ['uiWorkspace', 'workspaces'],
         apply(ctx) {
           const log = (message, error) => {
             if (error === undefined) console.info(`[dsh-explorer-open] ${message}`)
@@ -34,32 +34,33 @@
             }
           }
 
-          /** 打开工作区（已存在则复用），在其中新建一个会话，再切过去。 */
+          /**
+           * 打开工作区（已存在则复用），新建会话并把选中的文件/文件夹作为草稿引用。
+           * 用 uiWorkspace.startSession 而不是先 create 再 openSession：
+           * startSession 会在导航发布前（beforeOpen）初始化草稿，绑定一定已就绪，
+           * 不需要轮询 sessions.binding，也更贴合 DSH 0.3 的官方流程。
+           */
           async function handle(folder, files, folderSet) {
             // create 对同一路径是幂等的：有就返回已有的，没有才新建
             const workspace = await ctx.workspaces.create({ path: folder })
             const workspaceId = workspace.workspaceId
+            const prepared = buildPrompt(workspace.path, files, folderSet)
 
-            let sessionId
             try {
-              // 不关心有没有旧会话：每次都新建一个
-              sessionId = await ctx.sessions.create({ workspaceId, cwd: workspace.path })
+              if (prepared === undefined) {
+                ctx.uiWorkspace.startSession(workspaceId)
+              } else {
+                ctx.uiWorkspace.startSession(workspaceId, {
+                  prompt: prepared.prompt,
+                  clearPreviousDraft: true,
+                })
+              }
             } catch (error) {
               log(`新建会话失败，改为打开工作区: ${folder}`, error)
               await ctx.uiWorkspace.openWorkspace(workspaceId)
               return
             }
-
-            try {
-              ctx.uiWorkspace.openSession(sessionId)
-            } catch (error) {
-              log(`切换到新会话失败，改为打开工作区: ${folder}`, error)
-              await ctx.uiWorkspace.openWorkspace(workspaceId)
-              return
-            }
-            log(`已打开: ${folder} → 会话 ${sessionId}`)
-
-            if (files.length > 0) await seedFileReferences(workspace.path, sessionId, files, folderSet)
+            log(prepared === undefined ? `已打开: ${folder}` : `已打开: ${folder}，引用: ${prepared.label}`)
           }
 
           /**
@@ -81,10 +82,10 @@
           }
 
           /**
-           * 把所有被点中的文件/文件夹写成草稿里的 @引用。
-           * 多个引用拼成一段 prompt；不在工作区内的项会被跳过。
+           * 把选中的文件/文件夹拼成草稿 prompt。
+           * 引用按会话 cwd 解析，只接受工作区内的路径；含空格的用 @"..."，文件夹以 `/` 结尾。
            */
-          async function seedFileReferences(cwd, sessionId, files, folderSet) {
+          function buildPrompt(cwd, files, folderSet) {
             const mentions = []
             for (const file of files) {
               const isDir = folderSet !== undefined && folderSet.has(file.toLowerCase())
@@ -95,42 +96,11 @@
               }
               mentions.push(mention)
             }
-            if (mentions.length === 0) return
-            const prompt = mentions.join('')
-            const label = mentions.map((mention) => mention.trim()).join(' ')
-
-            let input
-            try {
-              input = ctx.get('conversation')?.input
-            } catch {
-              input = undefined
+            if (mentions.length === 0) return undefined
+            return {
+              prompt: mentions.join(''),
+              label: mentions.map((mention) => mention.trim()).join(' '),
             }
-            if (input?.requestDraftInitialization === undefined) {
-              log(`当前界面不支持预置草稿，跳过引用: ${label}`)
-              return
-            }
-
-            // 新会话刚建好时 binding 可能还没就绪，短暂重试几次再写草稿。
-            for (let attempt = 0; attempt < 20; attempt += 1) {
-              const binding = ctx.sessions.binding?.(sessionId)
-              if (binding !== undefined) {
-                try {
-                  const result = input.requestDraftInitialization(binding, {
-                    prompt,
-                    clearPreviousDraft: true,
-                  })
-                  if (result !== 'blocked') {
-                    log(`已在草稿中引用: ${label}`)
-                    return
-                  }
-                } catch (error) {
-                  log(`写入草稿失败: ${label}`, error)
-                  return
-                }
-              }
-              await new Promise((resolve) => setTimeout(resolve, 100))
-            }
-            log(`草稿未就绪，跳过引用: ${label}`)
           }
 
           async function poll() {
@@ -161,7 +131,7 @@
                 await handle(request.folder, files, folderSet)
                 ack('ok', label)
               } catch (error) {
-                ack('fail', `${file ?? request.folder} :: ${error?.message ?? error}`)
+                ack('fail', `${label} :: ${error?.message ?? error}`)
                 log(`打开失败: ${request.folder}`, error)
               }
             }

@@ -37,16 +37,11 @@ Win11 的**新式简洁菜单**和**旧式完整菜单**里都有这一条，都
 | 0.2.2-rc.1 | 实测通过：右键菜单 → 新会话 → 文件 `@引用` 全流程 |
 | 0.2.2-rc.2 | 源码契约核对通过（与 rc.1 逐文件一致） |
 | 0.2.2-rc.3 | 实测通过：升级到 rc.3 后菜单键、MSIX、唤醒链路均正常 |
+| 0.3.0-rc.1 | 源码契约核对通过：`ModuleLoader`、workspace/session 服务、`startSession`、`requestDraftInitialization`、`webServer.register` 均在；真机右键回归待补 |
 
-对 0.2.2-rc.2 / rc.3 的核对范围（逐文件比对，均无破坏性改动）：
+0.3.0-rc.1 的关键核对点：`window.__ModuleLoader__` 仍有 `queue`/`live` 两种模式与 `pendingQueue`；`uiWorkspace.startSession(workspaceId, { prompt, clearPreviousDraft })` 可用（草稿在导航发布前初始化）；`workspaces.create({ path })`、`sessions.create/binding`、`conversation.input.requestDraftInitialization`、`webServer.register` 的 `exact` 资源路由均保留。
 
-- `uiWorkspace.openWorkspace / openSession / startSession` 与 `StartSessionOptions`
-- `workspaces.create({ path })`、`sessions.create({ workspaceId, cwd })`、`sessions.binding(id)`
-- `conversation.input.requestDraftInitialization(binding, options)` 与 `DraftInitializationOptions`（rc.2 只新增了 `insertQuote`）
-- `webServer.register` 的 `WebResourceRoute`（`kind / path / resource`，只答 GET/HEAD）
-- 客户端清单 `dsh.bundle.patch`、`dsh.client.platform/inject/immediately`、`window.__ModuleLoader__.load({ id, factory })`
-
-插件没有声明 `engines.dsh`，所以 rc.2 新增的插件版本门禁（`engines.dsh` 或 `@deepseek-ai/dsh*` peer 不满足时拒绝安装/启用）不会拦它；同时也意味着旧版本 dsh 上不会被提前拦住。
+从 0.1.9 起声明 `engines.dsh: ">=0.2.2-rc.3 <0.4.0-0"`：DSH 会按它决定是否加载本插件；升级到 0.4 时需要重新核对并放宽范围。
 
 ## 安装
 

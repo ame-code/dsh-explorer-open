@@ -8,15 +8,19 @@ Windows 资源管理器右键菜单插件 **「通过 dsh 打开」**：在文�
 
 ## 当前状态（2026-12-12）
 
-- 当前仓库版本：`@reed-io/dsh-explorer-open@0.1.8`（原生 MSIX 版本 `1.0.0.9`）。
+- 当前仓库版本：`@reed-io/dsh-explorer-open@0.1.9`（原生 MSIX 版本 `1.0.0.9`）。
 - 0.1.8 修复多选 bug：选中多个文件/文件夹时，新会话只引用了一个文件。现在：
   1. Win11 原生命令遍历 `IShellItemArray` 的全部选中项；经典菜单在 `Directory` / `*` 键写 `MultiSelectModel=Player` 并用 `%*`，只启动一个进程、一次收到全部选中项。
   2. `lib/launch.ps1` 统一解析：**有且仅有一个文件夹**时以该文件夹为工作区；其余情况（单个文件、多个文件、多选含文件夹、多个文件夹）以第一个选中项的父文件夹为工作区，所有位于其中的选中项（含文件夹）都作为 `@引用`。文件夹引用写成 `@文件夹/`（结尾斜杠，DSH 才会渲染蓝色引用）。
   3. `pending.json` 由单个 `file` 字段改为 `files` 数组；宿主与客户端仍兼容旧的单个 `file`。
+- 0.1.9 适配 DSH 0.3.0-rc.1：
+  1. 声明 `engines.dsh: ">=0.2.2-rc.3 <0.4.0-0"`，让 DSH 的版本门禁在本插件不兼容时拒绝加载，而不是静默跑未知版本。
+  2. 客户端草稿初始化改走 `uiWorkspace.startSession(workspaceId, { prompt, clearPreviousDraft })`：`startSession` 在导航发布前（beforeOpen）就准备好草稿，不再手动 `sessions.create` → `openSession` → 轮询 `sessions.binding` → `requestDraftInitialization`。
+  3. 兼容性核对：0.3.0-rc.1 仍保留 `__ModuleLoader__.mode/pendingQueue`、`workspaces.create`、`sessions.create/binding`、`requestDraftInitialization`、`webServer.register` 等接口。
 - 0.1.7（历史）：经典菜单改用 `native/dsh-launch.exe` GUI 启动器避免命令行闪现；MSIX 就绪后移除经典回退项去重。提交 `7387c04`、`894196c`，GitHub `v0.1.7` Release 已公开。
-- **npm 0.1.8（含 0.1.7）尚未发布**；必须由用户在 npm 账号完成发布/OTP，不能声称已上线。
-- 本次已重建 `native/DshOpenWith.msix`（1.0.0.9）、`native/dsh-launch.exe`，并跑通全部测试（含原生多选集成验证）。已把 0.1.8 合并推送到 GitHub（提交 `1c3e675`，tag/Release `v0.1.8`），并把本机 profile 插件重装为普通本地目录 0.1.8（`link:E:/work/tools/dsh/dsh-explorer-open`）；`Get-AppxPackage DshOpenWith.Local` 已确认 `1.0.0.9`，经典菜单键已移除（走 Win11 原生菜单）。网页端需刷新一次以加载新的 `client.js`。
-- 最近一次真实环境误操作：本机调试时把 `%USERPROFILE%\.dsh\dsh-explorer-open\config.json` 短暂指向过测试 exe，现已恢复为 `D:\DeepSeek Harness\DeepSeek Harness.exe`；同时该目录的 `launch.ps1`/`dsh-launch.exe` 已更新为 0.1.8 版本。测试产生的 `C:\Users\14578\demo` 已删除（dsh 中可能残留一个指向该路径的空工作区，可手动移除）。
+- **npm 0.1.8 已由用户发布；0.1.9（当前仓库版本）尚未发布**，发布需用户在 npm 完成 OTP，不能声称已上线。
+- 本次已重建 `native/DshOpenWith.msix`（1.0.0.9）、`native/dsh-launch.exe`，并跑通全部测试（含原生多选集成验证）。0.1.8 已合并推送到 GitHub（提交 `1c3e675`，tag/Release `v0.1.8`）并由用户发布到 npm；0.1.9 已在本机 profile 重装验证（`link:E:/work/tools/dsh/dsh-explorer-open`，`list_bundles` 无 `incompatible-version`），`Get-AppxPackage DshOpenWith.Local` = `1.0.0.9`，经典菜单键已移除（走 Win11 原生菜单）。网页端需刷新一次以加载新的 `client.js`。
+- 最近一次真实环境误操作：本机调试时把 `%USERPROFILE%\.dsh\dsh-explorer-open\config.json` 短暂指向过测试 exe，现已恢复为 `D:\DeepSeek Harness\DeepSeek Harness.exe`。测试产生的 `C:\Users\14578\demo` 已删除（dsh 中可能残留一个指向该路径的空工作区，可手动移除）。
 
 ## 架构速览
 
@@ -24,7 +28,7 @@ Windows 资源管理器右键菜单插件 **「通过 dsh 打开」**：在文�
 2. **经典菜单**：`lib/registry.js` 在 HKCU 下维护 `Directory\Background`、`Directory`、`*` 三个 `OpenWithDsh` 键；命令调用固定运行目录里的 `dsh-launch.exe`，不直接运行控制台 PowerShell。
 3. **菜单协调**：`lib/menus.js` 的 coordinator 协调经典回退与 MSIX 原生菜单；原生就绪时经典入口移除，MSIX 不可用时经典入口保留。异步安装和插件停用竞态有专门测试。
 4. **启动交接**：`native/dsh-launch.exe`（经典菜单）或 `DshOpenWith.dll`（新式菜单）启动 `lib/launch.ps1`，把全部选中项作为参数传入。脚本解析出 `folder` 和 `files`（仅单个文件夹时无 files），写入 `%USERPROFILE%\.dsh\dsh-explorer-open\pending.json`（先临时文件再改名、无 BOM UTF-8），并启动/唤醒 dsh。
-5. **页面插件**：`client.js` 每秒轮询宿主接口，调用 `workspaces.create({ path })`、`sessions.create(...)`、`uiWorkspace.openSession(...)`；必要时回退打开工作区。文件位于当前工作区内时，通过 `conversation.input.requestDraftInitialization` 写入 `@path` 或 `@"path with spaces"`。
+5. **页面插件**：`client.js` 每秒轮询宿主接口，调用 `workspaces.create({ path })`，再用 `uiWorkspace.startSession(workspaceId, { prompt, clearPreviousDraft })` 新建会话并预置草稿引用；失败时回退 `openWorkspace`。`@path` / `@"path with spaces"` / `@文件夹/` 由 `buildPrompt` 生成。
 6. **Win11 原生菜单**：`win11/` 是 `IExplorerCommand` + 稀疏 MSIX。签名包在 `native/`；包身份 `DshOpenWith.Local`，自签名证书 `CN=DshOpenWith`。构建脚本 `win11/build.sh`。
 7. **诊断**：`scripts/diagnose-windows.ps1` 是只读诊断脚本；运行日志通常在 `%USERPROFILE%\.dsh\dsh-explorer-open\trace.log`，提权日志 `%LOCALAPPDATA%\dsh-explorer-open-trust.log`。
 

@@ -20,7 +20,7 @@ const ok = (cond, label) => {
 }
 const sleep = (ms) => new Promise((r) => setTimeout(r, ms))
 
-async function run(label, { payload, failSession, failOpen }) {
+async function run(label, { payload, failStart }) {
   const calls = []
   const ctx = {
     workspaces: {
@@ -29,31 +29,11 @@ async function run(label, { payload, failSession, failOpen }) {
         return { workspaceId: 'ws-1', path: input.path, title: 't' }
       },
     },
-    sessions: {
-      async create(input) {
-        calls.push(['sessions.create', input])
-        if (failSession) throw new Error('create failed')
-        return 'sess-1'
-      },
-      binding(id) {
-        return { id }
-      },
-    },
-    get(name) {
-      if (name !== 'conversation') return undefined
-      return {
-        input: {
-          requestDraftInitialization(binding, options) {
-            calls.push(['requestDraftInitialization', binding?.id, options])
-            return 'applied'
-          },
-        },
-      }
-    },
     uiWorkspace: {
-      openSession(id) {
-        calls.push(['uiWorkspace.openSession', id])
-        if (failOpen) throw new Error('openSession failed')
+      // DSH 0.3 起草稿初始化走 startSession(workspaceId, options)
+      startSession(workspaceId, options) {
+        calls.push(['uiWorkspace.startSession', workspaceId, options])
+        if (failStart) throw new Error('startSession failed')
       },
       async openWorkspace(id) {
         calls.push(['uiWorkspace.openWorkspace', id])
@@ -92,39 +72,33 @@ const a = await run('ok', { payload: { status: 'open', requests: [{ folder: 'E:\
 console.log(a.calls.map((c) => JSON.stringify(c)).join('\n'))
 ok(mod.id === '@reed-io/dsh-explorer-open', '注册 id 与包名一致')
 ok(a.calls.some((c) => c[0] === 'workspaces.create' && c[1].path === 'E:\\demo'), '调用 workspaces.create({path})')
-ok(a.calls.some((c) => c[0] === 'sessions.create' && c[1].workspaceId === 'ws-1'), '调用 sessions.create({workspaceId, cwd})')
-ok(a.calls.some((c) => c[0] === 'uiWorkspace.openSession' && c[1] === 'sess-1'), '调用 uiWorkspace.openSession(新会话)')
+ok(a.calls.some((c) => c[0] === 'uiWorkspace.startSession' && c[1] === 'ws-1'), '调用 uiWorkspace.startSession(workspaceId)')
 ok(a.calls.some((c) => c[0] === 'fetch' && c[2] && c[2]['x-dsh-explorer-open'] === '1'), '轮询带上自定义请求头')
 
 console.log('--- 空闲时不该有动作 ---')
 const b = await run('idle', { payload: { status: 'idle', requests: [] } })
 ok(b.calls.filter((c) => c[0] !== 'fetch').length === 0, '空闲时只轮询不动作')
 
-console.log('--- 建会话失败 → 退回 openWorkspace ---')
-const c = await run('fail-session', { payload: { status: 'open', requests: [{ folder: 'E:\\demo2', token: 't', at: 1 }] }, failSession: true })
-ok(c.calls.some((x) => x[0] === 'uiWorkspace.openWorkspace' && x[1] === 'ws-1'), '建会话失败时打开工作区')
-ok(!c.calls.some((x) => x[0] === 'uiWorkspace.openSession'), '建会话失败时不再切会话')
-
-console.log('--- 切会话失败 → 退回 openWorkspace ---')
-const d = await run('fail-open', { payload: { status: 'open', requests: [{ folder: 'E:\\demo3', token: 't', at: 1 }] }, failOpen: true })
-ok(d.calls.some((x) => x[0] === 'uiWorkspace.openWorkspace' && x[1] === 'ws-1'), '切会话失败时打开工作区')
+console.log('--- startSession 失败 → 退回 openWorkspace ---')
+const c = await run('fail-start', { payload: { status: 'open', requests: [{ folder: 'E:\\demo2', token: 't', at: 1 }] }, failStart: true })
+ok(c.calls.some((x) => x[0] === 'uiWorkspace.openWorkspace' && x[1] === 'ws-1'), 'startSession 失败时打开工作区')
 
 console.log('--- 文件右键 → 草稿里预置 @ 引用 ---')
 const e = await run('file', {
   payload: { status: 'open', requests: [{ folder: 'E:\\demo4', token: 't', at: 1, file: 'E:\\demo4\\sub\\a b.txt' }] },
 })
-const initialized = e.calls.find((x) => x[0] === 'requestDraftInitialization')
-ok(initialized !== undefined, '调用了 requestDraftInitialization')
-ok(initialized?.[1] === 'sess-1', `绑定到新会话 (${initialized?.[1]})`)
-ok(initialized?.[2]?.prompt === '@"sub\\a b.txt" ', `含空格的相对路径用引号形式 (${JSON.stringify(initialized?.[2]?.prompt)})`)
-ok(initialized?.[2]?.clearPreviousDraft === true, '覆盖旧草稿')
+const fileStart = e.calls.find((x) => x[0] === 'uiWorkspace.startSession')
+ok(fileStart !== undefined && fileStart[1] === 'ws-1', `startSession 绑定到工作区 (${fileStart?.[1]})`)
+ok(fileStart?.[2]?.prompt === '@"sub\\a b.txt" ', `含空格的相对路径用引号形式 (${JSON.stringify(fileStart?.[2]?.prompt)})`)
+ok(fileStart?.[2]?.clearPreviousDraft === true, '覆盖旧草稿')
 
 console.log('--- 文件在工作区之外 → 不写引用 ---')
 const f = await run('outside', {
   payload: { status: 'open', requests: [{ folder: 'E:\\demo5', token: 't', at: 1, file: 'D:\\other\\x.txt' }] },
 })
-ok(!f.calls.some((x) => x[0] === 'requestDraftInitialization'), '工作区外的文件不写引用')
-ok(f.calls.some((x) => x[0] === 'uiWorkspace.openSession'), '工作区外的文件仍然打开会话')
+const outsideStart = f.calls.find((x) => x[0] === 'uiWorkspace.startSession')
+ok(outsideStart !== undefined && outsideStart[2]?.prompt === undefined, '工作区外的文件不写引用')
+ok(f.calls.some((x) => x[0] === 'uiWorkspace.startSession'), '工作区外的文件仍然打开会话')
 
 console.log('--- 多选文件 → 草稿里预置多个 @ 引用 ---')
 const g = await run('multi', {
@@ -135,9 +109,9 @@ const g = await run('multi', {
     ],
   },
 })
-const multi = g.calls.find((x) => x[0] === 'requestDraftInitialization')
-ok(multi !== undefined, '多选时调用 requestDraftInitialization')
-ok(multi?.[1] === 'sess-1', `多选绑定到新会话 (${multi?.[1]})`)
+const multi = g.calls.find((x) => x[0] === 'uiWorkspace.startSession')
+ok(multi !== undefined, '多选时调用 startSession')
+ok(multi?.[1] === 'ws-1', `多选绑定到工作区 (${multi?.[1]})`)
 ok(
   multi?.[2]?.prompt === '@a.txt @"sub\\b c.txt" @sub/ ',
   `多选引用（文件夹带结尾斜杠）拼接 (${JSON.stringify(multi?.[2]?.prompt)})`,
@@ -152,7 +126,7 @@ const g2 = await run('folder-space', {
     ],
   },
 })
-const spaceFolder = g2.calls.find((x) => x[0] === 'requestDraftInitialization')
+const spaceFolder = g2.calls.find((x) => x[0] === 'uiWorkspace.startSession')
 ok(spaceFolder?.[2]?.prompt === '@"sub folder/" ', `含空格文件夹引用 (${JSON.stringify(spaceFolder?.[2]?.prompt)})`)
 
 console.log('--- 多选里混入工作区外的项 → 只引用工作区内的 ---')
@@ -162,15 +136,16 @@ const h = await run('multi-outside', {
     requests: [{ folder: 'E:\\demo7', token: 't', at: 1, files: ['E:\\demo7\\a.txt', 'D:\\other\\x.txt'] }],
   },
 })
-const mixed = h.calls.find((x) => x[0] === 'requestDraftInitialization')
+const mixed = h.calls.find((x) => x[0] === 'uiWorkspace.startSession')
 ok(mixed?.[2]?.prompt === '@a.txt ', `工作区外的项被跳过 (${JSON.stringify(mixed?.[2]?.prompt)})`)
 
 console.log('--- 全部选中项都在工作区外 → 不写引用但仍开会话 ---')
 const i = await run('all-outside', {
   payload: { status: 'open', requests: [{ folder: 'E:\\demo8', token: 't', at: 1, files: ['D:\\x.txt', 'D:\\y.txt'] }] },
 })
-ok(!i.calls.some((x) => x[0] === 'requestDraftInitialization'), '全在工作区外时不写引用')
-ok(i.calls.some((x) => x[0] === 'uiWorkspace.openSession'), '全在工作区外时仍然打开会话')
+const allOutside = i.calls.find((x) => x[0] === 'uiWorkspace.startSession')
+ok(allOutside !== undefined && allOutside[2]?.prompt === undefined, '全在工作区外时不写引用')
+ok(i.calls.some((x) => x[0] === 'uiWorkspace.startSession'), '全在工作区外时仍然打开会话')
 
 console.log('--- 启动阶段重复注入（queue 模式）---')
 {
