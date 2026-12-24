@@ -13,6 +13,7 @@ Windows 资源管理器右键菜单插件 **「通过 dsh 打开」**：在文�
   1. `engines.dsh` 放宽为 `>=0.2.2-rc.3 <0.5.0-0`；旧的 `<0.4.0-0` 上限会把 0.4.0-alpha.1 判为 `incompatible-version`。
   2. 兼容性核对：0.4.0-alpha.1 仍保留 `__ModuleLoader__.mode/pendingQueue`、`workspaces.create({ path })`（返回的 `WorkspaceView.path` 仍在）、`uiWorkspace.startSession(workspaceId, { prompt, clearPreviousDraft })`、`webServer.register` 的 exact 资源路由。workspace 环境化（`Workspace.path`/`status()`）只影响 Host 侧 `Workspace` 对象，本插件消费的是客户端 `WorkspaceView`，无需改代码。
   3. 新增 `.github/workflows/publish.yml`：GitHub Release（published）时用 npm trusted publishing（OIDC）自动发布同版本 npm 包；npmjs.com 上该包的 Trusted Publisher 已按工作流文件名 `publish.yml` 配置。
+  4. 本机 profile 的 `link:` 指向 main 目录（不是 worktree）：改动已 fast-forward 到 main，并用 plugin_manager 重新加载（`list_plugins` 的 `include:dsh-explorer-open` 为 active）。
 - 0.1.8 修复多选 bug：选中多个文件/文件夹时，新会话只引用了一个文件。现在：
   1. Win11 原生命令遍历 `IShellItemArray` 的全部选中项；经典菜单在 `Directory` / `*` 键写 `MultiSelectModel=Player` 并用 `%*`，只启动一个进程、一次收到全部选中项。
   2. `lib/launch.ps1` 统一解析：**有且仅有一个文件夹**时以该文件夹为工作区；其余情况（单个文件、多个文件、多选含文件夹、多个文件夹）以第一个选中项的父文件夹为工作区，所有位于其中的选中项（含文件夹）都作为 `@引用`。文件夹引用写成 `@文件夹/`（结尾斜杠，DSH 才会渲染蓝色引用）。
