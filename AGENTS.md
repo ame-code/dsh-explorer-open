@@ -1,14 +1,18 @@
 # 项目接续说明（AGENTS.md）
 
-> 本文件供后续开发会话快速了解项目。更新于 2026-12-12。当前权威进度在「当前状态」；`HANDOFF.md` 保留完整历史决策和排障记录，若与本文件中的现状描述不一致，以当前状态和实际仓库/运行环境为准。
+> 本文件供后续开发会话快速了解项目。更新于 2026-12-24。当前权威进度在「当前状态」；`HANDOFF.md` 保留完整历史决策和排障记录，若与本文件中的现状描述不一致，以当前状态和实际仓库/运行环境为准。
 
 ## 项目目标
 
 Windows 资源管理器右键菜单插件 **「通过 dsh 打开」**：在文件夹空白处、文件夹图标、任意文件上打开该目录对应的 dsh 工作区（不存在则创建），每次都新开会话；文件在该工作区内时，新会话草稿带该文件的 `@引用`。支持 Windows 11 原生简洁菜单和经典菜单、Windows 10 经典菜单。
 
-## 当前状态（2026-12-12）
+## 当前状态（2026-12-24）
 
-- 当前仓库版本：`@reed-io/dsh-explorer-open@0.1.9`（原生 MSIX 版本 `1.0.0.9`）。
+- 当前仓库版本：`@reed-io/dsh-explorer-open@0.1.10`（原生 MSIX 版本 `1.0.0.9`）。
+- 0.1.10 适配 DSH 0.4.0-alpha.1：
+  1. `engines.dsh` 放宽为 `>=0.2.2-rc.3 <0.5.0-0`；旧的 `<0.4.0-0` 上限会把 0.4.0-alpha.1 判为 `incompatible-version`。
+  2. 兼容性核对：0.4.0-alpha.1 仍保留 `__ModuleLoader__.mode/pendingQueue`、`workspaces.create({ path })`（返回的 `WorkspaceView.path` 仍在）、`uiWorkspace.startSession(workspaceId, { prompt, clearPreviousDraft })`、`webServer.register` 的 exact 资源路由。workspace 环境化（`Workspace.path`/`status()`）只影响 Host 侧 `Workspace` 对象，本插件消费的是客户端 `WorkspaceView`，无需改代码。
+  3. 新增 `.github/workflows/publish.yml`：GitHub Release（published）时用 npm trusted publishing（OIDC）自动发布同版本 npm 包；npmjs.com 上该包的 Trusted Publisher 已按工作流文件名 `publish.yml` 配置。
 - 0.1.8 修复多选 bug：选中多个文件/文件夹时，新会话只引用了一个文件。现在：
   1. Win11 原生命令遍历 `IShellItemArray` 的全部选中项；经典菜单在 `Directory` / `*` 键写 `MultiSelectModel=Player` 并用 `%*`，只启动一个进程、一次收到全部选中项。
   2. `lib/launch.ps1` 统一解析：**有且仅有一个文件夹**时以该文件夹为工作区；其余情况（单个文件、多个文件、多选含文件夹、多个文件夹）以第一个选中项的父文件夹为工作区，所有位于其中的选中项（含文件夹）都作为 `@引用`。文件夹引用写成 `@文件夹/`（结尾斜杠，DSH 才会渲染蓝色引用）。
@@ -18,8 +22,8 @@ Windows 资源管理器右键菜单插件 **「通过 dsh 打开」**：在文�
   2. 客户端草稿初始化改走 `uiWorkspace.startSession(workspaceId, { prompt, clearPreviousDraft })`：`startSession` 在导航发布前（beforeOpen）就准备好草稿，不再手动 `sessions.create` → `openSession` → 轮询 `sessions.binding` → `requestDraftInitialization`。
   3. 兼容性核对：0.3.0-rc.1 仍保留 `__ModuleLoader__.mode/pendingQueue`、`workspaces.create`、`sessions.create/binding`、`requestDraftInitialization`、`webServer.register` 等接口。
 - 0.1.7（历史）：经典菜单改用 `native/dsh-launch.exe` GUI 启动器避免命令行闪现；MSIX 就绪后移除经典回退项去重。提交 `7387c04`、`894196c`，GitHub `v0.1.7` Release 已公开。
-- **npm 0.1.8 已由用户发布；0.1.9（当前仓库版本）尚未发布**，发布需用户在 npm 完成 OTP，不能声称已上线。
-- 本次已重建 `native/DshOpenWith.msix`（1.0.0.9）、`native/dsh-launch.exe`，并跑通全部测试（含原生多选集成验证）。0.1.8 已合并推送到 GitHub（提交 `1c3e675`，tag/Release `v0.1.8`）并由用户发布到 npm；0.1.9 已提交（`2c86054`）并创建 tag/Release `v0.1.9`，本机 profile 已重装验证（`link:E:/work/tools/dsh/dsh-explorer-open`，`list_bundles` 无 `incompatible-version`），`Get-AppxPackage DshOpenWith.Local` = `1.0.0.9`，经典菜单键已移除（走 Win11 原生菜单）。**npm 0.1.9 待用户发布**。网页端需刷新一次以加载新的 `client.js`。
+- **npm 0.1.8、0.1.9 已由用户发布**（npm registry 的 `latest` = 0.1.9）；0.1.10（当前仓库版本）尚未发布。
+- 本次已重建 `native/DshOpenWith.msix`（1.0.0.9）、`native/dsh-launch.exe`，并跑通全部测试（含原生多选集成验证）。0.1.8 已合并推送到 GitHub（提交 `1c3e675`，tag/Release `v0.1.8`）并由用户发布到 npm；0.1.9 已提交（`2c86054`）并创建 tag/Release `v0.1.9`，本机 profile 已重装验证（`link:E:/work/tools/dsh/dsh-explorer-open`，`list_bundles` 无 `incompatible-version`），`Get-AppxPackage DshOpenWith.Local` = `1.0.0.9`，经典菜单键已移除（走 Win11 原生菜单）。网页端需刷新一次以加载新的 `client.js`。
 - 最近一次真实环境误操作：本机调试时把 `%USERPROFILE%\.dsh\dsh-explorer-open\config.json` 短暂指向过测试 exe，现已恢复为 `D:\DeepSeek Harness\DeepSeek Harness.exe`。测试产生的 `C:\Users\14578\demo` 已删除（dsh 中可能残留一个指向该路径的空工作区，可手动移除）。
 
 ## 架构速览
@@ -69,7 +73,7 @@ npm test
 
 - 改 C++ 原生菜单后：更新 `win11/package/AppxManifest.xml` 的 MSIX 版本，运行 `bash win11/build.sh`，确认 `native/` 产物被同步，检查签名/安装结果。
 - MSIX 安装依赖 `CN=DshOpenWith` 证书在 `LocalMachine\TrustedPeople`。首次信任由 `native/trust-cert.ps1` 处理；部分设备策略可能静默阻止提权，检查 `NEED-TRUST.txt` 和 `%LOCALAPPDATA%\dsh-explorer-open-trust.log`。
-- 更新 JS 插件版本需要改 `package.json` 版本；npm scoped 包应有 `publishConfig.access=public`。发布 npm 需用户授权并在 npm 交互步骤完成 OTP；确认 registry 的版本号和 dist-tag 后才能称已发布。
+- 更新 JS 插件版本需要改 `package.json` 版本；npm scoped 包应有 `publishConfig.access=public`。从 0.1.10 起由 `.github/workflows/publish.yml` 在 GitHub Release（published）时通过 npm trusted publishing（OIDC）自动发布；npmjs.com 的 Trusted Publisher 工作流文件名必须保持 `publish.yml`、Environment name 留空。确认 registry 的版本号和 dist-tag 后才能称已发布。
 - 本机验证的推荐顺序：本地目录安装 → 如需则完全退出并重启 dsh → 验证版本/菜单三种右键/菜单去重/新会话/文件引用 → 再推送 GitHub、发布 npm。
 - GitHub：`https://github.com/ame-code/dsh-explorer-open`，分支 `main`。当前 `main` 已有 0.1.7 的两个提交。
 

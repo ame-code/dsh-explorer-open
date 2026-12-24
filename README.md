@@ -38,10 +38,21 @@ Win11 的**新式简洁菜单**和**旧式完整菜单**里都有这一条，都
 | 0.2.2-rc.2 | 源码契约核对通过（与 rc.1 逐文件一致） |
 | 0.2.2-rc.3 | 实测通过：升级到 rc.3 后菜单键、MSIX、唤醒链路均正常 |
 | 0.3.0-rc.1 | 源码契约核对通过：`ModuleLoader`、workspace/session 服务、`startSession`、`requestDraftInitialization`、`webServer.register` 均在；真机右键回归待补 |
+| 0.4.0-alpha.1 | 源码契约核对通过：`ModuleLoader`、`workspaces.create`、`uiWorkspace.startSession`、`webServer.register` 均保留；真机右键回归待补 |
 
 0.3.0-rc.1 的关键核对点：`window.__ModuleLoader__` 仍有 `queue`/`live` 两种模式与 `pendingQueue`；`uiWorkspace.startSession(workspaceId, { prompt, clearPreviousDraft })` 可用（草稿在导航发布前初始化）；`workspaces.create({ path })`、`sessions.create/binding`、`conversation.input.requestDraftInitialization`、`webServer.register` 的 `exact` 资源路由均保留。
 
-从 0.1.9 起声明 `engines.dsh: ">=0.2.2-rc.3 <0.4.0-0"`：DSH 会按它决定是否加载本插件；升级到 0.4 时需要重新核对并放宽范围。
+0.4.0-alpha.1 的关键核对点：workspace 环境化改的是 Host 侧 `Workspace` 对象，客户端 `WorkspaceView.path` 仍在（表示工作区默认环境的主目录），`workspaces.create({ path })` 仍返回它；`uiWorkspace.startSession(workspaceId, { prompt, clearPreviousDraft })`、`window.__ModuleLoader__.mode`/`pendingQueue`、`webServer.register` 的 `exact` 资源路由都保留。
+
+从 0.1.10 起声明 `engines.dsh: ">=0.2.2-rc.3 <0.5.0-0"`：DSH 会按它决定是否加载本插件。
+
+## 发布 npm 包
+
+在 GitHub 发布 Release 后，`.github/workflows/publish.yml` 会通过 npm trusted publishing（OIDC）自动发布同版本的 npm 包。
+
+- 触发事件是 `release: published`；工作流会校验 Release 标签（去掉可选的 `v` 前缀）与 `package.json` 的 `version` 一致。
+- 在 npmjs.com 该包的 Trusted Publisher 设置中，Workflow filename 填 `publish.yml`，Environment name 留空；工作流只申请 `id-token: write`，不需要 `NPM_TOKEN`。
+- 工作流使用 Node 24（npm ≥ 11.5.1，满足 trusted publishing 的版本要求），npm 会自动生成 provenance。
 
 ## 安装
 

@@ -445,3 +445,12 @@ git sparse-checkout set packages .agents
 - 验证：`npm test` 全绿；本机重装 0.1.9 后 `list_bundles` 无 `incompatible-version`，`Get-AppxPackage DshOpenWith.Local` = `1.0.0.9`。
 - 残留风险：`__ModuleLoader__.mode/pendingQueue` 是内部 API（0.3.0-rc.1 存在，未来可能变）；如遇升级后页面插件不注册，先核对 `dsh-client-modules` 的加载门面。
 
+## 18. 2026-12-24：适配 DSH 0.4.0-alpha.1 与 npm trusted publishing 工作流（0.1.10）
+
+- 背景：dsh 升级到 0.4.0-alpha.1 后，0.1.9 的 `engines.dsh: ">=0.2.2-rc.3 <0.4.0-0"` 被 DSH 判为 `incompatible-version`（上限 `<0.4.0-0` 挡住了 0.4.0-alpha.1）。用户还在 npm 包上配置了 trusted publishing，工作流文件名指定为 `publish.yml`，希望 GitHub Release 发布时同步发 npm 包。
+- 核对：按 `docs/upgrade-guide` 读了 v0.3.0-rc.2 → v0.4.0-alpha.1。与本插件相关的只有 workspace 环境化（workspace-environment / workspace-client-environments）：被移除的 `Workspace.path`、`Workspace.status()` 是 `@deepseek-ai/dsh-workspace` 的 Host Workspace 对象；客户端 `WorkspaceView.path` 仍在（表示工作区默认环境的主目录），`workspaces.create({ path })` 仍返回它。`uiWorkspace.startSession(workspaceId, { prompt, clearPreviousDraft })`、`uiWorkspace.openWorkspace(workspaceId)`、`webServer.register` 的 exact 资源路由、`window.__ModuleLoader__.mode`/`pendingQueue`、`dsh.client.platform/immediately/inject` 都保留。其余 React 19、slot props、session-data 等历史条目不在本插件使用面内。
+- 改动：
+  1. `package.json`：版本 `0.1.10`；`engines.dsh` 改为 `>=0.2.2-rc.3 <0.5.0-0`（DSH 的兼容检查用 `semver.satisfies(..., { includePrerelease: true })`）。
+  2. 新增 `.github/workflows/publish.yml`：`on.release.types: [published]`，`permissions: contents: read` + `id-token: write`；ubuntu-latest 上 `actions/checkout@v6` → `actions/setup-node@v6`（node-version 24、registry-url https://registry.npmjs.org、package-manager-cache false）→ 校验 Release 标签与 package.json 版本一致 → `npm publish --access public`。trusted publishing 自动生成 provenance，无需 `NPM_TOKEN`；工作流不使用 environment（npm Trusted Publisher 的 Environment name 应留空）。
+  3. `README.md` 兼容性表补 0.4.0-alpha.1 行和「发布 npm 包」一节；`AGENTS.md` 当前状态同步。
+- 验证：隔离变量下 `npm test` 全绿（62 PASS、0 FAIL，退出码 0）、`git diff --check` 通过、`npm pack --dry-run` 版本为 0.1.10；`dsh-app-boot` 的 `evaluatePluginCompatibility(pkg, {}, '0.4.0-alpha.1')` 返回 `undefined`（通过），旧 `engines.dsh` 则报 `incompatible-version`。真机右键回归待补（未改本机 profile）。

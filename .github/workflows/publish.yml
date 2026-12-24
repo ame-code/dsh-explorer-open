@@ -1,0 +1,37 @@
+# 发布 GitHub Release 后，通过 npm trusted publishing（OIDC）同步发布同版本的 npm 包。
+# npmjs.com 上该包 Trusted Publisher 的 Workflow filename 必须是 publish.yml。
+name: Publish to npm
+
+"on":
+  release:
+    types: [published]
+
+permissions:
+  contents: read
+  id-token: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v6
+
+      - uses: actions/setup-node@v6
+        with:
+          node-version: '24'
+          registry-url: 'https://registry.npmjs.org'
+          package-manager-cache: false
+
+      - name: 校验 Release 标签与 package.json 版本一致
+        shell: bash
+        run: |
+          set -euo pipefail
+          VERSION="$(node -p "require('./package.json').version")"
+          TAG="${GITHUB_REF_NAME#v}"
+          if [ "$VERSION" != "$TAG" ]; then
+            echo "::error::Release 标签 ${GITHUB_REF_NAME} 与 package.json 的版本 ${VERSION} 不一致"
+            exit 1
+          fi
+
+      - name: 发布到 npm
+        run: npm publish --access public
